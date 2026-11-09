@@ -1,0 +1,8 @@
+
+<-- sürü ihada kullanacagım algoritmalar -->
+<-- Laplacian tabanlı graf consensus -->
+
+
+Parametrik formasyon üretimi + Hungarian assignment (N değişimine dayanıklı şekil)
+Consensus averaging (jitter'a dayanıklı, dağıtık hedef senkronizasyonu)
+Heading-based rotation (formasyonun hareket yönüne dönmesi)

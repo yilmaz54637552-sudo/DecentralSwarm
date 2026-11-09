@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sürü İHA Geliştirme Yol Haritası</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.383.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/canvas-confetti/1.9.3/confetti.browser.min.js"></script>
+<style>
+:root{box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px)}
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#0b0f19;color:#e2e8f0;margin:0;padding:28px 16px 60px;overflow-x:hidden}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.blob{position:fixed;border-radius:50%;filter:blur(100px);opacity:.16;pointer-events:none;z-index:0}
+.b1{width:420px;height:420px;background:#0ea5e9;top:-120px;left:-100px}
+.b2{width:380px;height:380px;background:#6366f1;bottom:-100px;right:-80px}
+.wrap{position:relative;z-index:1;max-width:56rem;margin:0 auto}
+
+.task-card{transition:all .25s cubic-bezier(.4,0,.2,1)}
+.task-card:hover{transform:translateY(-2px);border-color:rgba(56,189,248,.35)!important;box-shadow:0 12px 30px -8px rgba(56,189,248,.15)}
+.task-card.done{opacity:.6;background:rgba(15,23,42,.4)!important;border-color:rgba(51,65,85,.3)!important}
+.task-card.hide{display:none}
+.ttl{background:linear-gradient(currentColor,currentColor) no-repeat 0 58%/0 2px;transition:background-size .45s ease,color .4s}
+.done .ttl{background-size:100% 2px;color:#64748b}
+
+.custom-checkbox{appearance:none;width:25px;height:25px;border:2px solid #334155;border-radius:8px;background:#1e293b;cursor:pointer;position:relative;transition:all .2s ease;flex-shrink:0}
+.custom-checkbox:hover{border-color:#38bdf8;box-shadow:0 0 12px rgba(56,189,248,.28)}
+.custom-checkbox:checked{background:linear-gradient(135deg,#0ea5e9,#6366f1);border-color:#38bdf8}
+.custom-checkbox::after{content:'';position:absolute;left:7px;top:2px;width:6px;height:12px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) scale(0);transition:transform .2s ease}
+.custom-checkbox:checked::after{transform:rotate(45deg) scale(1)}
+
+.filter-btn{transition:all .2s ease}
+.filter-btn.active{background:linear-gradient(135deg,#0ea5e9,#6366f1);color:#fff;box-shadow:0 4px 14px -4px rgba(56,189,248,.5)}
+.filter-btn:not(.active){background:rgba(30,41,59,.7);color:#94a3b8}
+.filter-btn:not(.active):hover{background:#1e293b;color:#cbd5e1}
+
+.code-box{background:rgba(0,0,0,.45);border:1px solid rgba(51,65,85,.7)}
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div>
+
+<div class="wrap">
+<header class="mb-8">
+  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-6">
+    <div>
+      <div class="flex items-center gap-2 mb-2">
+        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">TEKNOFEST Sürü İHA</span>
+        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Uçtan Uca Dağıtık Mimari</span>
+      </div>
+      <h1 class="text-3xl md:text-4xl font-extrabold text-white tracking-tight flex items-center gap-3">
+        <i data-lucide="crosshair" class="w-8 h-8 text-sky-400"></i>
+        Sürü İHA Geliştirme Kontrol Listesi
+      </h1>
+      <p class="text-slate-400 text-sm mt-1.5">ZMQ Mesh + Dinamik Laplacian + Hungarian + CBF + Failsafe</p>
+    </div>
+    <button onclick="resetProgress()" class="self-start md:self-auto px-3.5 py-2 text-xs font-medium text-slate-400 hover:text-slate-200 bg-slate-800/60 hover:bg-slate-800 border border-slate-700 rounded-lg transition-all flex items-center gap-1.5">
+      <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Listeyi Sıfırla
+    </button>
+  </div>
+
+  <div class="mt-6 rounded-2xl bg-slate-900/70 border border-slate-800/80 overflow-hidden">
+    <canvas id="swarm" class="w-full block" style="height:150px"></canvas>
+  </div>
+
+  <div class="mt-4 p-5 rounded-2xl bg-slate-900/80 border border-slate-800/80 backdrop-blur-md shadow-xl">
+    <div class="flex items-center justify-between mb-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="check-circle-2" class="w-5 h-5 text-sky-400"></i>
+        <span class="font-semibold text-slate-200 text-sm">Geliştirme İlerlemesi</span>
+      </div>
+      <span id="progress-percentage" class="text-lg font-bold text-sky-400 mono">0%</span>
+    </div>
+    <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
+      <div id="progress-bar" class="h-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400 rounded-full transition-all duration-500" style="width:0%"></div>
+    </div>
+    <div class="flex justify-between items-center text-xs text-slate-400 mt-3 pt-2 border-t border-slate-800/50">
+      <span id="task-counter">0 / 11 adım tamamlandı</span>
+      <span class="text-sky-400 flex items-center gap-1"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i>Tüm katmanlar sıralı entegre edildi</span>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap gap-2 mt-6" id="filter-bar">
+    <button onclick="filterTasks('all')" class="filter-btn active px-3.5 py-1.5 rounded-lg text-xs font-semibold" data-category="all">Tümü (11)</button>
+    <button onclick="filterTasks('network')" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold" data-category="network">Ağ & Canlılık</button>
+    <button onclick="filterTasks('math')" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold" data-category="math">Graf & Consensus</button>
+    <button onclick="filterTasks('formation')" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold" data-category="formation">Formasyon & Hungarian</button>
+    <button onclick="filterTasks('cbf')" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold" data-category="cbf">Çarpışma Önleme (CBF)</button>
+    <button onclick="filterTasks('dronekit')" class="filter-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold" data-category="dronekit">Otopilot & Güvenlik</button>
+  </div>
+</header>
+
+<main id="tasks-container" class="space-y-4"></main>
+</div>
+
+<script>
+const tasks = [
+  {
+    id: 1,
+    title: "Dinamik Heartbeat ve Aktif Drone Sözlüğü (Ağ Katmanı)",
+    category: "network",
+    categoryTitle: "Ağ & Canlılık",
+    badge: "Temel Katman",
+    description: "ZMQ `subscribe` döngüsünde gelen verileri `activeDrones[id] = {'lat': ..., 'lon': ..., 'last_seen': time.time()}` sözlüğünde tutmak. 3 saniye veri gelmeyen drone'ları listeden düşüren zaman aşımı thread'i eklemek.",
+    impact: "Sürüden bir İHA düştüğünde veya yeni bir İHA katıldığında tüm sistemin bunu merkezi sunucu olmadan fark etmesini sağlar.",
+    codeHint: "if now - activeDrones[d_id]['last_seen'] > 3.0: del activeDrones[d_id]"
+  },
+  {
+    id: 2,
+    title: "Yerel Düzlemsel Dönüşüm Fonksiyonları (ENU / Flat-Earth Projeksiyonu)",
+    category: "math",
+    categoryTitle: "Koordinat & Metrik",
+    badge: "Matematik Altyapı",
+    description: "GPS koordinatlarını (lat, lon, alt) sürü centroid'ine göre metre cinsinden yerel East-North-Up (x, y, z) koordinatlarına (`gps_to_enu`) ve tersine (`enu_to_gps`) çeviren fonksiyonları yazmak.",
+    impact: "Formasyon aralıkları, mesafe matrisleri ve Hungarian eşleştirmesi enlem/boylam derecesiyle değil doğrudan metre cinsinden hesaplanır.",
+    codeHint: "north = d_lat * 111139.0; east = d_lon * 111320.0 * cos(rad(lat))"
+  },
+  {
+    id: 3,
+    title: "Graf Komşuluk ve Laplacian Matris Oluşturucu (L = D - A)",
+    category: "math",
+    categoryTitle: "Graf & Consensus",
+    badge: "Teorik Temel",
+    description: "O an `activeDrones` içinde bulunan N drone için Adjacency (A) ve Degree (D) üzerinden Laplacian matrisini (L = D - A) dinamik hesaplamak. Fiedler Değerini (λ₂) hesaplayarak ağın kopuk olup olmadığını denetlemek.",
+    impact: "Drone eksilip çoğaldıkça switching topology teorisine uygun N × N Laplacian matrisi elde edilir.",
+    codeHint: "L = np.diag(np.sum(A, axis=1)) - A; lambda_2 = np.sort(np.linalg.eigvals(L))[1]"
+  },
+  {
+    id: 4,
+    title: "Parametrik Formasyon Şablonları ve 2D Rotasyon Matrisi (R(θ))",
+    category: "formation",
+    categoryTitle: "Formasyon & Hungarian",
+    badge: "Geometri & Yönelim",
+    description: "Sürüdeki drone sayısı N'e göre parametrik şekiller üreten fonksiyonlar yazmak (N=4 kare, N=3 eşkenar üçgen, çizgi, V-formasyonu) ve üretilen noktalara formasyon rotasyon matrisi R(θ) uygulayarak sürünün istenen açıya dönmesini sağlamak.",
+    impact: "TEKNOFEST şartnamesindeki yaw ve yönelim manevralarını yapabilmeyi ve eleman eksildiğinde şeklin otomatik dönüşmesini (shape morphing) sağlar.",
+    codeHint: "x_rot = x * np.cos(theta) - y * np.sin(theta); y_rot = x * np.sin(theta) + y * np.cos(theta)"
+  },
+  {
+    id: 5,
+    title: "Dağıtık Centroid ve Laplacian Consensus Güncellemesi",
+    category: "math",
+    categoryTitle: "Graf & Consensus",
+    badge: "Dağıtık Kontrol",
+    description: "Lidersiz yapıda her drone'un komşularının konumlarını toplayarak formasyon referans merkezini consensus protokolü ile güncellemesi: x_i(t+1) = x_i(t) - ε · L · x.",
+    impact: "Merkezi bir yer istasyonuna veya tek bir lider İHA'ya bağımlı kalmadan tüm sürünün ortak bir sanal merkezde matematiksel kesinlikle birleşmesini sağlar.",
+    codeHint: "consensus_center += -epsilon * np.dot(L[i], relative_positions)"
+  },
+  {
+    id: 6,
+    title: "Lokal Hungarian Algoritması ile Hedef Nokta Ataması",
+    category: "formation",
+    categoryTitle: "Formasyon & Hungarian",
+    badge: "Optimizasyon",
+    description: "Aktif drone konumları ile parametrik formasyon noktaları arasındaki Öklid mesafelerinden N × N Cost Matrix oluşturmak. `scipy.optimize.linear_sum_assignment` ile her drone'un kendine düşen hedef noktayı lokal olarak eşleştirmesi.",
+    impact: "Drone'ların yollarının çapraz kesişmesini engeller, toplam uçuş enerjisini minimuma indirir ve çarpışma riskini baştan yok eder.",
+    codeHint: "row_ind, col_ind = linear_sum_assignment(cost_matrix)"
+  },
+  {
+    id: 7,
+    title: "Control Barrier Functions (CBF) ile Çarpışma Önleme Filtresi",
+    category: "cbf",
+    categoryTitle: "Çarpışma Önleme (CBF)",
+    badge: "Güvenlik Garantisi",
+    description: "Consensus ve Hungarian çıktısı olan nominal hız vektörünü Quadratic Programming (QP) optimizasyonuna sokarak diğer İHA'larla minimum güvenli mesafeyi (d_min ≥ 2.0m) matematiksel olarak garanti eden bir güvenlik filtresi eklemek.",
+    impact: "Ani rüzgar, dinamik geçiş veya kaçınma anlarında drone'ların birbirine çarpmasını sıfır hata ile engeller.",
+    codeHint: "u_safe = solve_qp(P, q, G_cbf, h_cbf)  # ||p_i - p_j||^2 - d_min^2 >= 0"
+  },
+  {
+    id: 8,
+    title: "Dağıtık Durum Makinesi (Swarm FSM) ve Senkronize Kalkış",
+    category: "dronekit",
+    categoryTitle: "Otopilot & Güvenlik",
+    badge: "Senkronizasyon",
+    description: "ZMQ mesajlarına uçuş durumu ('TAKEOFF', 'FORMATION', 'TRANSITION', 'RTL') eklemek. Tüm İHA'lar hedeflenen irtifaya ulaşana kadar formasyon hareketini bekleten senkronize kalkış kilidi oluşturmak.",
+    impact: "Bir drone henüz havalanırken diğerinin yerdeki drone'un üzerinden geçip kaza yapmasını önler.",
+    codeHint: "if all(d['state'] == 'AIRBORNE' for d in self.activeDrones.values()): switch_to_formation()"
+  },
+  {
+    id: 9,
+    title: "DroneKit Entegrasyonu ve MAVLink Hareket İcrası",
+    category: "dronekit",
+    categoryTitle: "Otopilot & Güvenlik",
+    badge: "Otopilot Kontrolü",
+    description: "Atanan metrik hedefi tekrar GPS koordinatına çevirip `vehicle.simple_goto()` veya `SET_POSITION_TARGET_LOCAL_NED` MAVLink mesajıyla hız vektörü olarak ArduPilot otopilotuna göndermek.",
+    impact: "Algoritmik çıktıların gerçek uçuş kontrolcüsüne aktarılması ve simülatörde fiziksel hareketin icra edilmesini sağlar.",
+    codeHint: "target_loc = LocationGlobalRelative(lat, lon, alt); self.vehicle.simple_goto(target_loc)"
+  },
+  {
+    id: 10,
+    title: "Kopma ve Acil Durum Yönetimi (Failsafe & RTL/Land)",
+    category: "dronekit",
+    categoryTitle: "Otopilot & Güvenlik",
+    badge: "Failsafe Protokolü",
+    description: "Bir İHA sürü bağlantısını tamamen kaybederse (tek başına kalırsa) veya batarya kritik seviyeye inerse otomatik olarak `RTL` (Return to Launch) veya `LAND` moduna geçmesini sağlayan güvenlik döngüsü.",
+    impact: "TEKNOFEST şartnamesindeki yarışma güvenlik kurallarını (Bölüm 9) eksiksiz karşılar ve kontrolsüz uçuşları önler.",
+    codeHint: "if len(self.activeDrones) <= 1: self.vehicle.mode = VehicleMode('RTL')"
+  },
+  {
+    id: 11,
+    title: "4'lü SITL Çoklu Drone Simülasyonu ve Dinamik Görev Testi",
+    category: "dronekit",
+    categoryTitle: "Otopilot & Güvenlik",
+    badge: "Saha / Final Testi",
+    description: "4 drone'u SITL üzerinde kaldırıp kare formasyonuna sokmak. 1 terminali kapatarak (kill) dinamik olarak 3 drone'a düşürüp eşkenar üçgene geçişi ve ardından tekrar katılımı canlı doğrulamak.",
+    impact: "TEKNOFEST şartnamesindeki 'Dinamik Sürü Kabiliyeti' görevinin başarıyla tamamlandığının nihai kanıtıdır.",
+    codeHint: "sim_vehicle.py -v ArduCopter -I 0,1,2,3 -> Dinamik Formasyon Dönüşümü Doğrulaması"
+  }
+];
+
+let done = [];
+try { done = JSON.parse(localStorage.getItem('swarm_tasks_full_completed')) || []; } catch(e){}
+function save() { try { localStorage.setItem('swarm_tasks_full_completed', JSON.stringify(done)); } catch(e){} }
+
+const box = document.getElementById('tasks-container');
+tasks.forEach(t => {
+  const c = document.createElement('div');
+  c.dataset.id = t.id;
+  c.dataset.cat = t.category;
+  c.className = 'task-card p-5 rounded-xl border bg-slate-900/90 border-slate-800';
+  c.innerHTML = `
+  <div class="flex items-start gap-4">
+    <div class="pt-0.5"><input type="checkbox" class="custom-checkbox" id="task-${t.id}"></div>
+    <div class="flex-1 min-w-0">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+        <div class="flex items-center gap-2">
+          <span class="mono text-xs font-semibold px-2 py-0.5 rounded bg-sky-950/80 text-sky-400 border border-sky-800/50">Adım ${t.id}</span>
+          <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${t.categoryTitle}</span>
+        </div>
+        <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded border border-slate-800 text-slate-400">${t.badge}</span>
+      </div>
+      <label for="task-${t.id}" class="ttl text-base font-bold cursor-pointer text-slate-100">${t.title}</label>
+      <p class="text-sm mt-1.5 leading-relaxed text-slate-400">${t.description}</p>
+      <div class="mt-3 pt-3 border-t border-slate-800/60 flex items-start gap-1.5 text-xs text-amber-300/80">
+        <i data-lucide="zap" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i><span><strong>Neden Gerekli:</strong> ${t.impact}</span>
+      </div>
+      <div class="mt-2.5 p-2.5 rounded-lg code-box mono text-xs text-sky-300/90 overflow-x-auto flex items-center gap-2">
+        <span class="text-slate-500 select-none">$</span><code>${t.codeHint}</code>
+      </div>
+    </div>
+  </div>`;
+  const cb = c.querySelector('input');
+  cb.checked = done.includes(t.id);
+  c.classList.toggle('done', cb.checked);
+  cb.addEventListener('change', () => toggle(t.id, cb.checked, c));
+  box.appendChild(c);
+});
+lucide.createIcons();
+
+function toggle(id, on, card) {
+  done = on ? [...new Set([...done, id])] : done.filter(x => x !== id);
+  card.classList.toggle('done', on);
+  save();
+  updateProgress();
+  if(on && window.confetti) {
+    confetti({ particleCount: 35, spread: 60, origin: { y: 0.8 }, colors: ['#38bdf8', '#818cf8', '#34d399'] });
+  }
+}
+
+function updateProgress() {
+  const pct = Math.round((done.length / tasks.length) * 100);
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('task-counter').textContent = `${done.length} / ${tasks.length} adım tamamlandı`;
+  document.getElementById('progress-percentage').textContent = pct + '%';
+}
+
+function filterTasks(cat) {
+  document.querySelectorAll('.filter-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.category === cat);
+  });
+  box.querySelectorAll('.task-card').forEach(c => {
+    c.classList.toggle('hide', cat !== 'all' && c.dataset.cat !== cat);
+  });
+}
+
+function resetProgress() {
+  if(!confirm("Tüm adımları sıfırlamak istiyor musunuz?")) return;
+  done = [];
+  save();
+  box.querySelectorAll('.task-card').forEach(c => {
+    c.classList.remove('done');
+    c.querySelector('input').checked = false;
+  });
+  updateProgress();
+}
+
+const cv = document.getElementById('swarm'), ctx = cv.getContext('2d');
+let W = 0, H = 0;
+function resize(){ W = cv.width = cv.offsetWidth; H = cv.height = cv.offsetHeight; }
+window.addEventListener('resize', resize);
+resize();
+
+const nodesPos = [
+  {x: 0, y: 0, tx: -40, ty: -30, pulseOffset: 0.0},
+  {x: 0, y: 0, tx: 40, ty: -30, pulseOffset: 0.5},
+  {x: 0, y: 0, tx: 40, ty: 30, pulseOffset: 1.0},
+  {x: 0, y: 0, tx: -40, ty: 30, pulseOffset: 1.5}
+];
+
+// her kenar icin karsilikli iki yonde akan "mesaj" paketleri (pub/sub trafigini temsil eder)
+const edges = [];
+for (let i = 0; i < nodesPos.length; i++) {
+  for (let j = i + 1; j < nodesPos.length; j++) {
+    edges.push({ a: i, b: j, t: Math.random(), speed: 0.006 + Math.random() * 0.004, dir: 1 });
+    edges.push({ a: i, b: j, t: Math.random(), speed: 0.006 + Math.random() * 0.004, dir: -1 });
+  }
+}
+
+let clock = 0;
+
+function drawSwarm() {
+  ctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2;
+  clock += 1;
+
+  // baglanti hatlari
+  edges.forEach(e => {
+    const n1 = nodesPos[e.a], n2 = nodesPos[e.b];
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx + n1.tx, cy + n1.ty);
+    ctx.lineTo(cx + n2.tx, cy + n2.ty);
+    ctx.stroke();
+  });
+
+  // hatlar uzerinde akan veri paketleri
+  edges.forEach(e => {
+    e.t += e.speed;
+    if (e.t > 1) e.t -= 1;
+    const from = e.dir === 1 ? nodesPos[e.a] : nodesPos[e.b];
+    const to = e.dir === 1 ? nodesPos[e.b] : nodesPos[e.a];
+    const px = cx + from.tx + (to.tx - from.tx) * e.t;
+    const py = cy + from.ty + (to.ty - from.ty) * e.t;
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, 5);
+    grad.addColorStop(0, "rgba(125, 211, 252, 0.95)");
+    grad.addColorStop(1, "rgba(125, 211, 252, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // dugumler: nabiz halkasi + parlayan cekirdek
+  nodesPos.forEach((n, idx) => {
+    const px = cx + n.tx, py = cy + n.ty;
+    const phase = (clock * 0.02 + n.pulseOffset) % (Math.PI * 2);
+    const pulse = (Math.sin(phase) + 1) / 2; // 0..1
+
+    ctx.beginPath();
+    ctx.arc(px, py, 5 + pulse * 9, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(56, 189, 248, ${0.35 * (1 - pulse)})`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+    ctx.fill();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = "10px monospace";
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText("İHA-" + (idx + 1), px - 12, py - 10);
+  });
+
+  requestAnimationFrame(drawSwarm);
+}
+drawSwarm();
+updateProgress();
+</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+--gazebo çalıştırmak için--
+gz sim -v4 -r iris_runway.sdf
+
+--ardupilot sitl çalıştırmak için--
+cd ~/ardupilot/Tools/autotest
+
+python sim_vehicle.py -v ArduCopter -f gazebo-drone1 --model JSON -I0 --out=tcpin:127.0.0.1:8100 --sysid=1
+python sim_vehicle.py -v ArduCopter -f gazebo-drone2 --model JSON -I1 --out=tcpin:127.0.0.1:8200 --sysid=2
+python sim_vehicle.py -v ArduCopter -f gazebo-drone3 --model JSON -I2 --out=tcpin:127.0.0.1:8300 --sysid=3
+python sim_vehicle.py -v ArduCopter -f gazebo-drone4 --model JSON -I3 --out=tcpin:127.0.0.1:8400 --sysid=4
+
+-------------------------------------mavproxy
+mavproxy.py \
+--master=tcp:127.0.0.1:8100 \
+--master=tcp:127.0.0.1:8200 \
+--master=tcp:127.0.0.1:8300 \
+--master=tcp:127.0.0.1:8400 \
+--map --console
+
+
+mavproxy.py \
+--master=tcp:127.0.0.1:8100 \
+--master=tcp:127.0.0.1:8200 \
+--master=tcp:127.0.0.1:8300 \
+--map --console
+
+
+
+1-- 5762
+2-- 5772
+3-- 5782
+4-- 5792
+
+----------
+gps
+Enu/ned
+
+----------
+def north_west_up_to_ned(x_b, y_b, z_b=0.0):
+        
+        Convert a 3D vector from a gazebo system where:
+          - X = North
+          - Y = West
+          - Z = Up
+        into NED coordinates:
+          - X = North
+          - Y = East (so Y_ned = - Y_gazebo)
+          - Z = Down (so Z_ned = - Z_gazebo)
+
+        Args:
+            x_b (float): Gazebo X (north)
+            y_b (float): Gazebo Y (west)
+            z_b (float): Gazebo Z (up)
+
+        Returns:
+            (float, float, float): (N, E, D) in NED
+        
+        n = x_b  # North is unchanged
+        e = -y_b  # West => negative East
+        d = -z_b  # Up => negative Down
+        return (n, e, d)
+

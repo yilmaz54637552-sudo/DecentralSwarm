@@ -1,0 +1,72 @@
+============================================================
+CAMERAGST (GSTREAMER KAMERA) AKTİFLEŞTİRME REHBERİ (4 ADIM)
+============================================================
+
+ADIM 1: GStreamer Paketlerini ve Bağımlılıkları Kur
+------------------------------------------------------------
+Terminali açıp gerekli GStreamer kütüphanelerini, codec'leri ve geliştirme paketlerini yükle:
+
+sudo apt-get update
+sudo apt-get install -y \
+    libgstreamer1.0-dev \
+    libgstreamer-plugins-base1.0-dev \
+    gstreamer1.0-plugins-base \
+    gstreamer1.0-plugins-good \
+    gstreamer1.0-plugins-bad \
+    gstreamer1.0-plugins-ugly \
+    gstreamer1.0-tools \
+    gstreamer1.0-libav
+
+
+ADIM 2: Model SDF / Dünya Dosyasında GST Kamera Plugin'ini Tanımla
+------------------------------------------------------------
+Kullanılan İHA/robot modelinin `.sdf` dosyasındaki `<sensor type="camera">` bloğunun içine GStreamer eklentisini ekle (varsayılan UDP 5600 portu):
+
+<plugin name="camera_gst_plugin" filename="libgazebo_camera_gst_plugin.so">
+  <robotNamespace></robotNamespace>
+  <udpHost>127.0.0.1</udpHost>
+  <udpPort>5600</udpPort>
+  <width>640</width>
+  <height>480</height>
+  <rate>30</rate>
+</plugin>
+
+
+ADIM 3: Yayını Terminal Üzerinden Test Et
+------------------------------------------------------------
+Simülasyonu çalıştırdıktan sonra video akışının UDP soketine düşüp düşmediğini doğrulamak için receiver pipeline'ını çalıştır:
+
+gst-launch-1.0 -v udpsrc port=5600 \
+    caps='application/x-rtp, media=(string)video, clock-rate=(int)90000, encoding-name=(string)H264' \
+    ! rtph264depay ! avdec_h264 ! videoconvert ! autovideosink sync=false
+
+
+ADIM 4: OpenCV Üzerinde GStreamer Pipeline ile Frame Yakala
+------------------------------------------------------------
+Görüntü işleme ve hedef takibi için Python/OpenCV tarafında VideoCapture'ı GStreamer backend'i (`cv2.CAP_GSTREAMER`) ile aç:
+
+import cv2
+
+pipeline = (
+    "udpsrc port=5600 caps=\"application/x-rtp, media=(string)video, "
+    "clock-rate=(int)90000, encoding-name=(string)H264\" ! "
+    "rtph264depay ! avdec_h264 ! videoconvert ! appsink drop=1"
+)
+
+cap = cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
+
+if not cap.isOpened():
+    print("Hata: GStreamer pipeline açılamadı. OpenCV GStreamer desteğini kontrol et.")
+    exit()
+
+while True:
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    cv2.imshow("CameraGST Stream", frame)
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
