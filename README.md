@@ -13,19 +13,19 @@ Bu proje, merkezi bir yer istasyonu veya lider-takipçi (leader-follower) bağı
 
 ## Temel Özellikler
 
-* **Merkeziyetsiz Full-Mesh Haberleşme:** 4 İHA, ZeroMQ `PUB/SUB` soketleri üzerinden birbirine doğrudan bağlıdır ve 2 Hz periyotla JSON durum/GPS paketi paylaşır.
+* **Merkeziyetsiz Full-Mesh Haberleşme:** 4 İHA, ZeroMQ `PUB/SUB` soketleri üzerinden birbirine doğrudan bağlıdır ve saniyede 2 kez (2 Hz) JSON durum/GPS paketi paylaşır.
 * **Bariyer Senkronizasyonlu FSM:** Yarış durumlarını (race condition) önlemek için kademeli durum seviyeleri (`STATE_LEVELS`) kullanılır; tüm sürü `ARMED` olmadan kalkışa, tüm sürü `AIRBORNE` olmadan formasyon görevine geçilmez.
-* **Dinamik Graf ve Bağlantılılık Analizi:** Aktif düğümler üzerinden Laplacian matrisi ($L = D - A$) ve ikinci en küçük özdeğer olan **Fiedler değeri ($\lambda_2$)** sürekli hesaplanarak ağ bağlantılılığı izlenir.
+* **Dinamik Graf ve Bağlantılılık Analizi:** Aktif düğümler üzerinden Laplacian matrisi (`L = D - A`) ve ikinci en küçük özdeğer olan **Fiedler değeri** sürekli hesaplanarak ağın kopup kopmadığı izlenir.
 * **Saat Senkronize Formasyon Geçişi:** Ortak sistem saati modülasyonu (`int(time.time() // 10) % 2`) ile tüm düğümler her **10 saniyede bir** ek bir koordinasyon mesajına gerek kalmadan `0°` (Kare) ve `45°` (Baklava Dilimi) arasında geçiş yapar.
 * **Otomatik Şekil Uyarlaması (`auto`):** Ağdaki aktif İHA sayısına göre formasyon şablonu otomatik seçilir (4: Kare, 3: Üçgen, 2: Çizgi, diğer: V).
-* **Hungarian + Salınımsız Laplacian Consensus:** Toplam uçuş mesafesini en aza indiren hedef eşleştirmesinin ardından, ölü bölge (**deadband: 0.5 m**) ve doyum (**clamping: 0.4 m**) korumalı orantısal konsensüs düzeltmesi uygulanır.
-* **Heartbeat ve Failsafe (RTL):** 3.0 saniye boyunca sinyal alınamayan düğümler sürüden düşürülür; uçuş sırasında ağda tek kalma veya kritik batarya (`< %15`) durumunda araç otomatik olarak **RTL** moduna geçer.
+* **Hungarian + Salınımsız Laplacian Consensus:** Toplam uçuş mesafesini en aza indiren hedef eşleştirmesinin ardından, ölü bölge (**deadband: 0.5 m**) ve sınırlandırma (**clamping: 0.4 m**) korumalı orantısal konsensüs düzeltmesi uygulanır.
+* **Heartbeat ve Failsafe (RTL):** 3.0 saniye boyunca sinyal alınamayan düğümler sürüden düşürülür; uçuş sırasında ağda tek kalma veya kritik batarya (`%15 altı`) durumunda araç otomatik olarak **RTL** (eve dönüş) moduna geçer.
 
 ---
 
 ## Sistem Mimarisi ve Ağ Topolojisi
 
-Her İHA düğümü, thread-safe (`threading.Lock`) ortak bir `activeDrones` sözlüğü etrafında **4 daemon iş parçacığı** ve 1 ana durum raporlama döngüsü ile çalışır.
+Her İHA düğümü, eşzamanlı erişime karşı korumalı (`threading.Lock`) ortak bir `activeDrones` sözlüğü etrafında **4 arka plan iş parçacığı (daemon thread)** ve 1 ana durum raporlama döngüsü ile çalışır.
 
 ```mermaid
 flowchart LR
@@ -94,12 +94,12 @@ Bariyer kontrolleri doğrudan metin eşitliği yerine `state_level >= hedef_sevi
 stateDiagram-v2
     [*] --> INIT
     INIT --> WAITING_SWARM : EKF ve GPS hazır (is_armable)
-    WAITING_SWARM --> ARMED : N ≥ 4 -> GUIDED ve ARM
-    ARMED --> TAKEOFF : Bariyer (Tümü ≥ ARMED ve N ≥ 4)
-    TAKEOFF --> AIRBORNE : İrtifa ≥ 14.25 m (%95)
-    AIRBORNE --> MISSION : Bariyer (Tümü ≥ AIRBORNE)
-    AIRBORNE --> RTL : Failsafe (N ≤ 1 veya Batarya < %15)
-    MISSION --> RTL : Failsafe (N ≤ 1 veya Batarya < %15)
+    WAITING_SWARM --> ARMED : En az 4 İHA hazır (GUIDED ve ARM)
+    ARMED --> TAKEOFF : Bariyer (Tümü ARMED ve en az 4 İHA)
+    TAKEOFF --> AIRBORNE : İrtifa 14.25 m üstü (%95)
+    AIRBORNE --> MISSION : Bariyer (Tümü AIRBORNE)
+    AIRBORNE --> RTL : Failsafe (Tek kalma veya Batarya %15 altı)
+    MISSION --> RTL : Failsafe (Tek kalma veya Batarya %15 altı)
 ```
 
 | Seviye | Durum (`state`) | Açıklama |
@@ -128,50 +128,72 @@ flowchart TD
     C -->|"1"| F1["BAKLAVA DİLİMİ (45°)"]
     F0 --> G["Centroid ve ENU Dönüşümü"]
     F1 --> G
-    G --> L["Laplacian (L = D - A) ve<br/>Fiedler Değeri (lambda_2)"]
+    G --> L["Laplacian (L = D - A) ve<br/>Fiedler Değeri Kontrolü"]
     L --> P["Formasyon Şablonu Üret<br/>ve 2D Rotasyon Uygula"]
-    P --> H["Hungarian Ataması<br/>(Minimum Öklid Mesafesi)"]
-    H --> K["Laplacian Consensus<br/>u_i = -kc * (L * xi)_i"]
-    K --> DB{"Hedefe mesafe < 0.5 m?"}
-    DB -->|"Evet"| Z["Düzeltme = (0, 0)<br/>Deadband"]
-    DB -->|"Hayır"| CL["Sınırla: ||u_i|| ≤ 0.4 m<br/>Clamping"]
-    Z --> SUM["Nihai ENU Hedefi<br/>target + correction"]
+    P --> H["Hungarian Ataması<br/>(En Kısa Toplam Mesafe)"]
+    H --> K["Laplacian Consensus<br/>(Komşu Sapmasına Göre Düzeltme)"]
+    K --> DB{"Hedefe 0.5 m'den yakın mı?"}
+    DB -->|"Evet"| Z["Düzeltme = (0, 0)<br/>Ölü Bölge (Deadband)"]
+    DB -->|"Hayır"| CL["Düzeltmeyi en fazla 0.4 m yap<br/>Sınırlandırma (Clamping)"]
+    Z --> SUM["Nihai ENU Hedefi<br/>hedef + düzeltme"]
     CL --> SUM
-    SUM --> GPS["ENU -> Global GPS<br/>(Centroid Referanslı)"]
+    SUM --> GPS["ENU → Global GPS<br/>(Centroid Referanslı)"]
     GPS --> MAV["PyMAVLink #86 Gönder<br/>(SET_POSITION_TARGET_GLOBAL_INT)"]
     MAV --> S
 ```
 
 ### Matematiksel Temeller
 
-1. **Centroid ve ENU Dönüşümü:** Aktif İHA'ların enlem, boylam ve irtifa ortalaması anlık merkez (centroid) kabul edilir. Düz dünya (flat-earth) yaklaşımıyla yerel **East-North-Up (ENU)** koordinatlarına geçilir:
+#### 1. Centroid (Sürü Merkezi) ve ENU Dönüşümü
+Aktif İHA'ların enlem, boylam ve irtifa ortalaması anlık sürü merkezi (centroid) kabul edilir. Ardından GPS koordinatları, düz dünya (flat-earth) yaklaşımıyla metre cinsinden yerel **Doğu-Kuzey-Yukarı (ENU)** eksenine çevrilir *(kodda `ref_lat` radyana dönüştürülür)*:
 
-   $$\text{North} = \Delta\text{lat} \cdot 111139.0, \quad \text{East} = \Delta\text{lon} \cdot 111320.0 \cdot \cos(\text{lat}_{\text{ref}}), \quad \text{Up} = \text{alt} - \text{alt}_{\text{ref}}$$
+```text
+Kuzey  (North) = (lat - ref_lat) * 111139.0
+Doğu   (East)  = (lon - ref_lon) * 111320.0 * cos(ref_lat)
+Yukarı (Up)    = alt - ref_alt
+```
 
-2. **Laplacian Matrisi ve Fiedler Değeri:** Aktif düğümler arasında tam bağlı komşuluk matrisi ($A = \mathbf{1}\mathbf{1}^T - I$) ve derece matrisi ($D$) kullanılarak $L = D - A$ hesaplanır. Sıralı özdeğerlerden ikincisi olan $\lambda_2 > 10^{-4}$ koşulu grafın bağlantılı olduğunu doğrular.
+#### 2. Laplacian Matrisi ve Bağlantılılık Kontrolü
+Ağdaki tüm aktif İHA'lar birbirine bağlı olduğu için komşuluk matrisi (`A`), köşegeni `0` ve diğer tüm elemanları `1` olan bir matristir. Her düğümün bağlantı sayısını tutan derece matrisinden (`D`) bu matris çıkarılarak Laplacian matrisi hesaplanır:
 
-3. **Parametrik Şablonlar ve 2D Rotasyon:** Aktif sayıya ($N$) göre oluşturulan taban noktaları, $\theta$ (`formation_heading`) açısıyla döndürülür:
+```text
+L = D - A
+```
 
-   $$x' = x\cos\theta - y\sin\theta, \quad y' = x\sin\theta + y\cos\theta$$
+`L` matrisinin küçükten büyüğe sıralanmış özdeğerlerinden ikincisi **Fiedler değeri** olarak adlandırılır. Bu değer `0.0001`'den büyük olduğu sürece ağın kopuk olmadığı ve sürünün uzlaşıma (consensus) yakınsayabileceği doğrulanır.
 
-   | `formation_type` | Tetikleme (`auto`) | Geometri ($s = 5.0\text{ m}$) |
-   | :--- | :---: | :--- |
-   | `square` | $N = 4$ | Kenar uzunluğu $s$ olan kare ($\pm s/2, \pm s/2$) |
-   | `triangle` | $N = 3$ | Yarıçapı $r = s/\sqrt{3}$ olan eşkenar üçgen (90°, 210°, 330°) |
-   | `line` | $N = 2$ | X ekseni üzerinde merkezlenmiş doğrusal dizilim |
-   | `v` | Diğer $N$ | Lider önde, yanlarda $0.7s$ adımlı V dizilimi |
-   | *(Yedek)* | Uyumsuz manuel tip | Yarıçapı $0.8s$ olan çember dizilimi |
+#### 3. Parametrik Şablonlar ve 2D Rotasyon
+Aktif İHA sayısına göre oluşturulan temel formasyon noktaları, hedef açı (`formation_heading`) kadar döndürülür:
 
-4. **Hungarian Ataması:** Mevcut ENU konumları ile hedef formasyon noktaları arasında $N \times N$ Öklid mesafe maliyet matrisi oluşturulur ve `scipy.optimize.linear_sum_assignment` ile toplam mesafeyi minimize eden birebir eşleme seçilir.
+```text
+x_yeni = x * cos(açı) - y * sin(açı)
+y_yeni = x * sin(açı) + y * cos(açı)
+```
 
-5. **Laplacian Consensus (Birikimsiz / P-Kontrol):** Her düğümün ofsetten arındırılmış sanal merkez konumu $\xi_i = p_i - \delta_i$ tanımlanır ve anlık düzeltme vektörü hesaplanır:
+| `formation_type` | Otomatik Seçim (`auto`) | Geometri (`s = 5.0 m`) |
+| :--- | :---: | :--- |
+| `square` | 4 İHA | Kenar uzunluğu `s` olan kare (merkezden `±2.5 m`) |
+| `triangle` | 3 İHA | Yarıçapı `s / √3` (~`2.89 m`) olan eşkenar üçgen (`90°`, `210°`, `330°`) |
+| `line` | 2 İHA | X ekseni üzerinde merkezlenmiş düz çizgi |
+| `v` | Diğer sayılar | Lider önde, yanlarda `0.7 * s` adımlı V dizilimi |
+| *(Yedek)* | Uyumsuz manuel tip | Yarıçapı `0.8 * s` olan çember dizilimi |
 
-   $$u_i = -k_c (L\xi)_i = -k_c \sum_{j=1}^{N} L_{ij}(p_j - \delta_j)$$
+#### 4. Hungarian Ataması
+Mevcut İHA konumları ile hedef formasyon noktaları arasındaki düz çizgi (Öklid) mesafelerinden bir maliyet matrisi oluşturulur. `scipy.optimize.linear_sum_assignment` fonksiyonu kullanılarak **tüm sürünün kat edeceği toplam mesafeyi en aza indiren** birebir eşleştirme seçilir.
 
-   * **Deadband:** İHA kendi hedefine `< 0.5 m` yaklaştığında salınımı önlemek için $u_i = (0, 0)$ döndürülür.
-   * **Clamping:** $\Vert{}u_i\Vert{} > 0.4\text{ m}$ ise vektör $0.4\text{ m}$ genliğine ölçeklenir.
+#### 5. Laplacian Consensus (Birikimsiz / P-Kontrol)
+Her İHA, kendi konumundan atanmış formasyon ofsetini çıkararak kendi "sanal merkez algısını" hesaplar. Ardından komşularının sapmasıyla karşılaştırıp orantısal (`kc = 0.05`) bir anlık düzeltme üretir; böylece sürü dağılmadan birlikte hareket eder:
 
-6. **MAVLink Hedef Komutu:** Nihai ENU hedefi tekrar GPS'e çevrilip `SET_POSITION_TARGET_GLOBAL_INT` (**#86**) mesajıyla (`MAV_FRAME_GLOBAL_RELATIVE_ALT_INT`) gönderilir. Kullanılan `type_mask = 0b0000111111111000` yalnızca konum alanlarını (`lat`, `lon`, `alt`) etkinleştirir; hız, ivme ve yaw alanlarını yok sayar.
+```text
+sanal_merkez = kendi_konumu - hedef_ofseti
+duzeltme     = -kc * (L_satiri · tum_sanal_merkezler)
+```
+
+* **Ölü Bölge (Deadband):** İHA kendi hedefine `0.5 m`'den daha yakınsa titremeyi önlemek için düzeltme `(0, 0)` yapılır.
+* **Sınırlandırma (Clamping):** Hesaplanan düzeltme büyüklüğü `0.4 m`'yi aşarsa vektör `0.4 m` ile sınırlandırılır.
+
+#### 6. MAVLink Hedef Komutu
+Nihai ENU hedefi (`hedef + düzeltme`) tekrar GPS'e çevrilip `SET_POSITION_TARGET_GLOBAL_INT` (**#86**) mesajıyla (`MAV_FRAME_GLOBAL_RELATIVE_ALT_INT`) gönderilir. Kullanılan `type_mask = 0b0000111111111000` yalnızca konum alanlarını (`lat`, `lon`, `alt`) etkinleştirir; hız, ivme ve yaw alanlarını yok sayar.
 
 ---
 
@@ -181,10 +203,10 @@ flowchart TD
 | :--- | :---: | :--- |
 | `EXPECTED_SWARM_SIZE` | `4` | Kalkış bariyerinin açılması için gereken İHA sayısı |
 | `TARGET_ALTITUDE` | `15.0 m` | Görev uçuş irtifası (kalkış tamamlanma eşiği `%95`) |
-| `formation_spacing` | `5.0 m` | Formasyon içi İHA'lar arası referans aralık ($s$) |
+| `formation_spacing` | `5.0 m` | Formasyon içi İHA'lar arası referans aralık (`s`) |
 | `target_speed_mps` | `1.5 m/s` | Hedef yer hızı (`groundspeed`) |
-| `WPNAV_ACCEL` | `100 cm/s²` | Yatay ivmelenme limiti ($1.0\text{ m/s}^2$) |
-| `consensus_gain` ($k_c$) | `0.05` | Laplacian konsensüs orantısal kazancı |
+| `WPNAV_ACCEL` | `100 cm/s²` | Yatay ivmelenme limiti (`1.0 m/s²`) |
+| `consensus_gain` | `0.05` | Laplacian konsensüs orantısal kazancı (`kc`) |
 | `consensus_max_corr` | `0.4 m` | Maksimum konsensüs düzeltme büyüklüğü (clamping) |
 | `heartbeat_timeout` | `3.0 s` | Yanıt vermeyen düğümü sürüden çıkarma süresi |
 
@@ -229,4 +251,4 @@ python3 swarm.py
 * **Dinamik Centroid Kayması:** Sürü merkezi her 0.5 saniyede anlık konumların ortalamasından yeniden hesaplandığı için rüzgar, asimetrik hareket veya gecikme durumunda formasyon zamanla yavaşça sürüklenebilir; sabit bir referans waypoint veya yavaş güncellenen sanal lider ile bu etki giderilebilir.
 * **RTL Düğümünün Merkez Hesabına Etkisi:** Düşük batarya nedeniyle `RTL` moduna geçen bir İHA yayın yapmaya devam ettiği için 3 saniyelik timeout'a düşene kadar diğer İHA'ların centroid ve Hungarian hesaplamasına dahil olur. Hesaplamalarda `state != "RTL"` filtresi uygulanması önerilir.
 * **Sık Hungarian Yeniden Ataması:** 45° gibi simetrik dönüşlerde maliyetler birbirine çok yakın olduğundan, her 0.5 saniyede bir eşleme yapmak asenkron ağ gecikmelerinde düğümler arasında geçici hedef değişimlerine yol açabilir; atamanın yalnızca formasyon/düğüm sayısı değiştiğinde tetiklenmesi ve çarpışma önleme (collision avoidance) katmanı eklenmesi planlanabilir.
-* **Saat Senkronizasyonu:** Farklı bilgisayarlarda (ör. 4 ayrı companion computer) çalıştırılacaksa eşzamanlı 10 saniyelik geçişler için sistem saatlerinin NTP veya GPS zamanı ile senkronize olması gerekir.
+* **Saat Senkronizasyonu:** Farklı bilgisayarlarda (ör. 4 ayrı görev bilgisayarı) çalıştırılacaksa eşzamanlı 10 saniyelik geçişler için sistem saatlerinin NTP veya GPS zamanı ile senkronize olması gerekir.
